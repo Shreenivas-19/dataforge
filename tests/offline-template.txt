@@ -1,0 +1,25 @@
+const prefix='dataforge:'+self.registration.scope+':'
+const key=prefix+version
+const address=p=>new URL(p,self.registration.scope).href
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const c=await caches.open(key)
+ await c.addAll(files.map(f=>new Request(address(f),{cache:'reload'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ for(let k of await caches.keys())if(k.startsWith(prefix)&&k!==key)await caches.delete(k)
+ await self.clients.claim()
+})()))
+self.addEventListener('fetch',event=>{
+ const req=event.request
+ if(req.method!=='GET')return
+ const url=new URL(req.url)
+ if(!url.href.startsWith(self.registration.scope))return
+ const rel=url.pathname.slice(new URL(self.registration.scope).pathname.length)
+ const file=rel||'index.html'
+ if(!files.includes(file))return
+ event.respondWith((async()=>{
+   const c=await caches.open(key)
+   return await c.match(address(file))||fetch(req)
+ })())
+})

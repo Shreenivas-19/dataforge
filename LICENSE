@@ -1,0 +1,20 @@
+DATAFORGE
+
+Original project files are supplied to the project owner for their use,
+modification and deployment. No public open-source licence has been selected
+for the original application code. The owner can choose a licence before
+inviting contributions or third-party reuse.
+
+Bundled font assets retain their own copyright and licence terms.
+Inter, Space Grotesk, DM Mono and Noto Sans Kannada use the SIL Open Font
+License 1.1. Full notices are included alongside the fonts in assets/
+
+  inter-OFL.txt
+  space-grotesk-OFL.txt
+  dm-mono-OFL.txt
+  noto-OFL.txt
+
+The application uses native browser APIs and has no third-party JavaScript
+runtime dependencies. Historical sources are linked from the time machine.
+No external articles or images are redistributed.
+

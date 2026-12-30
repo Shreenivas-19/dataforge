@@ -1,0 +1,7 @@
+import './sort.js'
+import './linear.js'
+import './trees.js'
+import './graph.js'
+import './dynamic.js'
+import './design.js'
+import './advanced.js'

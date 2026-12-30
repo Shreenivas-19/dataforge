@@ -1,0 +1,142 @@
+<!doctype html><meta charset=utf-8>
+<title>DATAFORGE QA</title><style>body{font:14px system-ui;color:white;background:#17263c}a,button{color:cyan;background:#123;border:none;padding:8px;margin:5px;display:inline-block}pre{white-space:pre-wrap}iframe{border:0}</style>
+<div><a href="repository/">Open full project</a><button id="all">Full check</button><button id="mobile">Phone</button><button id="wide">Desktop</button><button id="home">Home</button></div>
+<div id="status">Ready</div><pre id="err"></pre><iframe id="frame" width="1260" height="810" src="repository/"></iframe>
+<script type="module">
+import {labs,execute} from './repository/src/core.js'
+import './repository/src/registry.js'
+const $=s=>document.querySelector(s),frame=$('#frame'),w=frame.contentWindow,d=()=>frame.contentDocument
+const el=s=>d().querySelector(s),els=s=>[...d().querySelectorAll(s)]
+let total=0,issues=[],fails=0
+function assert(c,msg,warning=false){total++;if(!c){issues.push((warning?'Layout · ':'FAIL · ')+msg);if(!warning)fails++;$('#err').textContent=issues.join('\n')}}
+function ready(){return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}
+async function navigate(hash){
+ if(w.location.hash==='#'+hash)return
+ let done=new Promise(r=>w.addEventListener('hashchange',r,{once:true}))
+ w.location.hash=hash
+ await done
+}
+function change(sel,v){
+ const e=el(sel);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))
+}
+function click(s){if(!el(s))throw Error('Missing '+s);el(s).click()}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+async function wait(cond){
+ for(let i=0;i<540;i++){if(cond())return;await sleep(25)}
+ throw Error('Expected content did not appear at '+w.location.hash)
+}
+$('#wide').onclick=()=>frame.width=1260
+$('#mobile').onclick=()=>frame.width=390
+$('#home').onclick=()=>navigate('home')
+async function run(){
+ total=fails=0;issues=[];$('#err').textContent=''
+ const status=s=>$('#status').textContent=s+' · '+total+' assertions · '+fails+' failures'
+ w.addEventListener('error',e=>assert(false,w.location.hash+' '+e.message))
+ w.addEventListener('unhandledrejection',e=>assert(false,w.location.hash+' '+e.reason))
+ try{
+ let routes=['home','explore','explore/tools','universe','learn','classroom','glossary','dashboard','memory','compare','race','complexity','city','paths','build','challenges','debug','detective','duel','predict','compose','code','history','lab/array','lab/bubble','lab/avl','lab/dijkstra','lab/sudoku','lab/linked','lab/ring']
+ let links=new Set()
+ for(let width of [1260,768,390,360]){
+   frame.width=width;await ready()
+   for(let route of routes){
+     status('Checking '+route+' at '+width)
+     await navigate(route)
+     assert(el('main h1'),route+' heading')
+     let overflow=d().documentElement.scrollWidth-d().documentElement.clientWidth
+     if(overflow>1){
+       let elements=els('body *').filter(e=>e.getBoundingClientRect().right>d().documentElement.clientWidth+1&&!e.closest('.scroll,.canvas,pre,.inspection')).slice(0,6).map(e=>e.tagName+'.'+e.className)
+       assert(false,route+' at '+width+' overflows by '+overflow+'px '+elements,true)
+     }
+     for(let a of els('a[href^="#"]'))links.add(a.hash.slice(1).split('/')[0])
+   }
+ }
+ for(let link of links)assert(routes.map(r=>r.split('/')[0]).includes(link)||link==='content','unknown route '+link)
+ frame.width=1260
+ for(let [id,def] of Object.entries(labs)){
+   status('Loading '+def.name)
+   await navigate('lab/'+id)
+   assert(el('#error')?.textContent==='',id+' default '+el('#error')?.textContent)
+   assert(el('h1').textContent===def.name,'page '+id)
+   assert(el('#drawing svg'),id+' diagram')
+   let initial=el('#drawing').innerHTML
+   if(!el('#next').disabled){click('#next');click('#prev');assert(el('#drawing').innerHTML===initial,id+' previous step')}
+   let frames=execute(id).frames
+   for(let i of [Math.floor(frames.length/2),frames.length-1]){
+     change('#scrub',i)
+     assert(el('#explain').textContent===frames[i].note,id+' scrub '+i)
+     assert(!el('#drawing').innerHTML.includes('NaN'),id+' invalid position')
+   }
+   click('[data-tab="Memory"]');assert(el('#details table'),id+' memory')
+   click('[data-tab="Events"]');assert(el('#details button'),id+' events')
+   click('[data-tab="Performance"]');assert(el('#details .kv'),id+' stats')
+   click('[data-tab="Inside operation"]');assert(el('#layer0'),id+' layers')
+   click('#restart');click('[data-tab="Code"]')
+   await wait(()=>el('#details pre'))
+   if(frames[0].source)assert(el('#details .hot'),id+' code highlighting')
+   click('#guide');assert(el('dialog[open]'),id+' guide');click('#closeModal')
+   click('#forge');assert(el('#reply').textContent.length>0,id+' assistant');click('#closeModal')
+ }
+ status('Checking workflows')
+ await navigate('lab/array')
+ change('#p-values','8, 6, 4, 2');change('#p-index',1);change('#p-value',11);click('#load')
+ change('#scrub',el('#scrub').max)
+ assert(el('#details').textContent.includes('8 · 11 · 6 · 4 · 2'),'custom array')
+ click('#save');await navigate('dashboard');click('a[href^="#lab/array/saved/"]');await wait(()=>el('#p-values'))
+ assert(el('#p-values').value==='8, 6, 4, 2','saved custom values')
+ change('#p-index',100);click('#load');assert(el('#error').textContent,'bad index')
+ await navigate('lab/bubble');change('#speed',32);click('#play');await wait(()=>+el('#scrub').value>1);click('#play')
+ let old=+el('#scrub').value;click('#reverse');await wait(()=>+el('#scrub').value<old);click('#restart')
+ click('#bp');change('#stepAt',4);click('#addStop');click('#play');await wait(()=>+el('#scrub').value===3);assert(el('#play').title==='Play','breakpoint')
+ click('#predict');assert(el('#predictions button'),'predict');click('#predictions button')
+ await navigate('lab/bfs');click('#graphEdit');click('#vertex');click('#applyGraph');assert(+el('#p-count').value===7,'add vertex')
+ await navigate('lab/stack');change('#p-value','96');click('#load');click('#continueWith')
+ assert(el('#p-values').value.endsWith('96'),'reuse values');change('#p-operation','Pop');click('#load');click('#continueWith');assert(el('#p-values').value==='14, 32, 21','stack pop after push')
+ await navigate('lab/expression');change('#p-operation','Evaluate postfix');click('#load');change('#scrub',el('#scrub').max);assert(el('#explain').textContent.includes('9'),'expression template')
+ await navigate('lab/bfs');change('#p-format','Matrix');click('#load');assert(!el('#error').textContent&&el('#p-edges').value.includes('.'),'matrix conversion')
+ change('#p-format','Adjacency list');click('#load');assert(!el('#error').textContent&&el('#p-edges').value.includes('0:'),'adjacency conversion')
+ await navigate('lab/rb');change('#p-operation','Delete');change('#p-value','10');click('#load');change('#scrub',el('#scrub').max);assert(el('#explain').textContent.includes('Deletion complete'),'red black deletion')
+ await navigate('lab/binary');click('#fit');assert(el('#drawing').classList.contains('fit'),'responsive fit')
+ await navigate('lab/queue/class');assert(d().body.classList.contains('projector'),'classroom display');click('#project')
+ await navigate('lab/array')
+ for(let id of ['array','linked','stack','queue','ring','bst','avl','rb','bplus','dheap','expression','chaining','segment','fenwick']){
+   await navigate('lab/'+id)
+   for(let opt of els('#p-operation option')){
+     change('#p-operation',opt.value)
+     if(id==='array'&&opt.value==='Resize')change('#p-value',12)
+     if(id==='chaining'&&opt.value==='Resize')change('#p-value',13)
+     click('#load')
+     assert(!el('#error').textContent,id+' · '+opt.value+' · '+el('#error').textContent)
+   }
+ }
+ await navigate('race');change('#size',8);click('#race');await wait(()=>el('#results'));click('#measure');await wait(()=>el('#report').textContent.includes('Median ms'))
+ await navigate('code')
+ for(let [id,out] of Object.entries({bubble:'1,3,5,7,8',selection:'1,3,5,7,8',insertion:'1,3,5,7,8',sum:'24','linear-search':'2',reverse:'5,1,7,3,8'})){
+   change('#sample',id);await wait(()=>el('#runtime').getAttribute('aria-busy')==='false')
+   assert(el('#output').textContent===out,id+' interpreter '+el('#error').textContent)
+ }
+ change('#editorCode','while(1){}');click('#execute');await wait(()=>el('#error').textContent)
+ await navigate('compose');await wait(()=>el('#output').textContent==='15')
+ await navigate('debug')
+ for(let opt of els('#fault option')){change('#fault',opt.value);click('#locate');assert(el('#issue').textContent.includes('first fault'),opt.value);click('#fix5');assert(el('#issue').textContent.includes('Repaired'),opt.value)}
+ await navigate('duel');for(let opt of els('#duelType option')){change('#duelType',opt.value);click('#move0');assert(el('#hand button'),'duel '+opt.value)}
+ await navigate('city');for(let opt of els('#placeList option')){change('#placeList',opt.value);click('#switchScene');click('#oneTick');assert(el('#town svg'),'city '+opt.value)}
+ await navigate('paths');click('#generateMaze');click('#runPath');change('#pathTime',el('#pathTime').max);assert(el('#pathBoards').textContent.includes('Cost'),'paths')
+ await navigate('memory');click('#allocate');click('#free');assert(el('#ramLog').textContent.includes('Freed'),'ram')
+ await navigate('build');click('#newNode');click('#connect');click('#saveBuild');click('#loadBuild')
+ await navigate('classroom');click('#worksheet');assert(els('.sheet li').length===10,'worksheet');click('#closeModal')
+ await navigate('home');click('#find');change('#q','AVL');assert(el('#res').textContent.includes('AVL'),'search');click('#closeModal')
+ click('#settings');for(let opt of els('#theme option')){change('#theme',opt.value);assert(d().documentElement.dataset.theme===String(opt.index),'theme '+opt.value)}
+ change('#theme','Midnight Laboratory');click('#closeModal')
+ for(let dot of els('#dots button')){dot.click();assert(el('#liveArt').childElementCount>0,'hero '+dot.title)}
+ click('#dots button')
+ const keys=await caches.keys(),cacheName=keys.find(k=>k.includes('repository/'))
+ assert(cacheName,'offline cache missing')
+ if(cacheName){
+   let cache=await caches.open(cacheName),items=await cache.keys()
+   for(let item of items)assert((await cache.match(item)).ok,'offline '+item.url)
+   status('Complete · '+items.length+' cached assets · '+issues.length+' notes')
+ }else status('Complete')
+ }catch(e){assert(false,e.message+' '+e.stack);status('Interrupted')}
+}
+$('#all').onclick=run
+</script>
